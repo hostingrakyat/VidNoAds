@@ -1,300 +1,187 @@
-import 'dart:io';
-
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:share_plus/share_plus.dart';
-import 'package:video_compress/video_compress.dart';
 
+import '../app_state.dart';
+import '../compress/compressor.dart';
 import '../l10n.dart';
 import '../widgets/credits_bar.dart';
+import 'compress_screen.dart';
 
-enum _Quality { low, medium, high }
+class HomeScreen extends StatelessWidget {
+  const HomeScreen({super.key});
 
-extension on _Quality {
-  VideoQuality get native => switch (this) {
-        _Quality.low => VideoQuality.LowQuality,
-        _Quality.medium => VideoQuality.MediumQuality,
-        _Quality.high => VideoQuality.HighestQuality,
-      };
-}
+  void _toggleLang() =>
+      appLang.value = appLang.value == 'en' ? 'id' : 'en';
 
-class HomeScreen extends StatefulWidget {
-  final String lang;
-  const HomeScreen({super.key, required this.lang});
-
-  @override
-  State<HomeScreen> createState() => _HomeScreenState();
-}
-
-class _HomeScreenState extends State<HomeScreen> {
-  String? _inputPath;
-  int _originalSize = 0;
-  _Quality _quality = _Quality.medium;
-  bool _busy = false;
-  double _progress = 0;
-  MediaInfo? _result;
-  String? _error;
-
-  String _tr(String key) => L10n.t(widget.lang, key);
-
-  @override
-  void dispose() {
-    VideoCompress.dispose();
-    super.dispose();
-  }
-
-  String _fmtSize(int bytes) {
-    if (bytes <= 0) return '0 B';
-    const units = ['B', 'KB', 'MB', 'GB'];
-    var size = bytes.toDouble();
-    var i = 0;
-    while (size >= 1024 && i < units.length - 1) {
-      size /= 1024;
-      i++;
-    }
-    return '${size.toStringAsFixed(size < 10 && i > 0 ? 1 : 0)} ${units[i]}';
-  }
-
-  Future<void> _pick() async {
-    final res = await FilePicker.platform.pickFiles(type: FileType.video);
-    final path = res?.files.single.path;
-    if (path == null) return;
-    setState(() {
-      _inputPath = path;
-      _originalSize = File(path).lengthSync();
-      _result = null;
-      _error = null;
-      _progress = 0;
-    });
-  }
-
-  Future<void> _compress() async {
-    final input = _inputPath;
-    if (input == null || _busy) return;
-
-    setState(() {
-      _busy = true;
-      _progress = 0;
-      _error = null;
-      _result = null;
-    });
-
-    final sub = VideoCompress.compressProgress$.subscribe((p) {
-      if (mounted) setState(() => _progress = p);
-    });
-
-    try {
-      final info = await VideoCompress.compressVideo(
-        input,
-        quality: _quality.native,
-        deleteOrigin: false,
-        includeAudio: true,
-      );
-      if (!mounted) return;
-      if (info == null || info.path == null) {
-        setState(() => _error = _tr('errorTitle'));
-      } else {
-        setState(() => _result = info);
-      }
-    } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
-    } finally {
-      sub.unsubscribe();
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _share() async {
-    final path = _result?.path;
-    if (path == null) return;
-    await Share.shareXFiles([XFile(path)], text: 'Compressed with Vid No Ads');
+  void _about(BuildContext context, String lang) {
+    showDialog<void>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text(L10n.t(lang, 'about')),
+        content: Text(L10n.t(lang, 'aboutBody')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(L10n.t(lang, 'close')),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(_tr('appTitle'))),
-      body: Column(
-        children: [
-          Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _videoCard(),
-                  const SizedBox(height: 20),
-                  Text(_tr('quality'),
-                      style: Theme.of(context).textTheme.titleMedium),
-                  const SizedBox(height: 8),
-                  _qualitySelector(),
-                  const SizedBox(height: 24),
-                  if (_busy)
-                    _progressBlock()
-                  else if (_result != null)
-                    _resultBlock()
-                  else if (_error != null)
-                    _errorBlock()
-                  else
-                    FilledButton.icon(
-                      onPressed: _inputPath == null ? null : _compress,
-                      icon: const Icon(Icons.compress),
-                      label: Text(_tr('compress')),
-                    ),
-                ],
-              ),
-            ),
-          ),
-          CreditsBar(lang: widget.lang),
-        ],
-      ),
-    );
-  }
-
-  Widget _videoCard() {
-    final cs = Theme.of(context).colorScheme;
-    return Card(
-      elevation: 0,
-      color: cs.surfaceContainerHighest,
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          children: [
-            Icon(
-              _inputPath == null
-                  ? Icons.video_library_outlined
-                  : Icons.check_circle_outline,
-              size: 56,
-              color: cs.primary,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              _inputPath == null
-                  ? _tr('noVideoHint')
-                  : '${_inputPath!.split('/').last}\n${_fmtSize(_originalSize)}',
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyMedium,
-            ),
-            const SizedBox(height: 16),
-            OutlinedButton.icon(
-              onPressed: _busy ? null : _pick,
-              icon: const Icon(Icons.folder_open),
-              label: Text(
-                  _inputPath == null ? _tr('pickVideo') : _tr('changeVideo')),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _qualitySelector() {
-    return SegmentedButton<_Quality>(
-      segments: [
-        ButtonSegment(value: _Quality.low, label: Text(_tr('low'))),
-        ButtonSegment(value: _Quality.medium, label: Text(_tr('medium'))),
-        ButtonSegment(value: _Quality.high, label: Text(_tr('high'))),
-      ],
-      selected: {_quality},
-      onSelectionChanged: _busy
-          ? null
-          : (s) => setState(() => _quality = s.first),
-    );
-  }
-
-  Widget _progressBlock() {
-    final pct = (_progress).clamp(0, 100).toStringAsFixed(0);
-    return Column(
-      children: [
-        Text('${_tr('compressing')} $pct%'),
-        const SizedBox(height: 12),
-        LinearProgressIndicator(
-          value: _progress > 0 ? _progress / 100 : null,
-        ),
-      ],
-    );
-  }
-
-  Widget _resultBlock() {
-    final newSize = _result!.filesize ?? 0;
-    final reduction = _originalSize > 0
-        ? (100 - (newSize / _originalSize * 100)).clamp(0, 100)
-        : 0.0;
-    final cs = Theme.of(context).colorScheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Card(
-          color: cs.primaryContainer,
-          elevation: 0,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
+    return ValueListenableBuilder<String>(
+      valueListenable: appLang,
+      builder: (context, lang, _) {
+        final cs = Theme.of(context).colorScheme;
+        return Scaffold(
+          appBar: AppBar(
+            titleSpacing: 12,
+            title: Row(
               children: [
-                Text(_tr('doneTitle'),
-                    style: Theme.of(context).textTheme.titleLarge),
-                const SizedBox(height: 12),
-                _sizeRow(_tr('original'), _fmtSize(_originalSize)),
-                _sizeRow(_tr('compressed'), _fmtSize(newSize)),
-                const Divider(),
-                _sizeRow(
-                  _tr('saved'),
-                  '${reduction.toStringAsFixed(0)}%',
-                  highlight: true,
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: cs.primaryContainer,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(Icons.compress, size: 22, color: cs.primary),
                 ),
+                const SizedBox(width: 10),
+                Text(L10n.t(lang, 'appTitle')),
               ],
             ),
+            centerTitle: false,
+            actions: [
+              IconButton(
+                onPressed: _toggleLang,
+                icon: const Icon(Icons.language),
+                tooltip: 'Language',
+              ),
+              IconButton(
+                onPressed: () => _about(context, lang),
+                icon: const Icon(Icons.info_outline),
+                tooltip: L10n.t(lang, 'about'),
+              ),
+            ],
+          ),
+          body: Column(
+            children: [
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.all(20),
+                  children: [
+                    Text(
+                      L10n.t(lang, 'chooseTask'),
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleLarge
+                          ?.copyWith(fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 16),
+                    _FeatureCard(
+                      type: CompressType.video,
+                      icon: Icons.movie_outlined,
+                      tile: const Color(0xFF3949AB),
+                      title: L10n.t(lang, 'video'),
+                      subtitle: L10n.t(lang, 'videoSub'),
+                      lang: lang,
+                    ),
+                    const SizedBox(height: 14),
+                    _FeatureCard(
+                      type: CompressType.image,
+                      icon: Icons.image_outlined,
+                      tile: const Color(0xFF2E7D32),
+                      title: L10n.t(lang, 'image'),
+                      subtitle: L10n.t(lang, 'imageSub'),
+                      lang: lang,
+                    ),
+                    const SizedBox(height: 14),
+                    _FeatureCard(
+                      type: CompressType.pdf,
+                      icon: Icons.picture_as_pdf_outlined,
+                      tile: const Color(0xFFC62828),
+                      title: L10n.t(lang, 'pdf'),
+                      subtitle: L10n.t(lang, 'pdfSub'),
+                      lang: lang,
+                    ),
+                  ],
+                ),
+              ),
+              CreditsBar(lang: lang),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _FeatureCard extends StatelessWidget {
+  final CompressType type;
+  final IconData icon;
+  final Color tile;
+  final String title;
+  final String subtitle;
+  final String lang;
+  const _FeatureCard({
+    required this.type,
+    required this.icon,
+    required this.tile,
+    required this.title,
+    required this.subtitle,
+    required this.lang,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Material(
+      color: cs.surfaceContainerHighest,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => CompressScreen(type: type)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: tile.withOpacity(0.14),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(icon, color: tile, size: 30),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleMedium
+                          ?.copyWith(fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right, color: cs.outline),
+            ],
           ),
         ),
-        const SizedBox(height: 16),
-        FilledButton.icon(
-          onPressed: _share,
-          icon: const Icon(Icons.ios_share),
-          label: Text(_tr('share')),
-        ),
-        const SizedBox(height: 8),
-        OutlinedButton(
-          onPressed: () => setState(() {
-            _result = null;
-            _inputPath = null;
-          }),
-          child: Text(_tr('changeVideo')),
-        ),
-      ],
-    );
-  }
-
-  Widget _errorBlock() {
-    return Column(
-      children: [
-        Icon(Icons.error_outline,
-            color: Theme.of(context).colorScheme.error, size: 48),
-        const SizedBox(height: 8),
-        Text(_tr('errorTitle'),
-            style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 4),
-        Text(_error ?? '', textAlign: TextAlign.center),
-        const SizedBox(height: 16),
-        FilledButton(onPressed: _compress, child: Text(_tr('tryAgain'))),
-      ],
-    );
-  }
-
-  Widget _sizeRow(String label, String value, {bool highlight = false}) {
-    final style = highlight
-        ? Theme.of(context)
-            .textTheme
-            .titleMedium
-            ?.copyWith(fontWeight: FontWeight.bold)
-        : Theme.of(context).textTheme.bodyLarge;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label, style: style),
-          Text(value, style: style),
-        ],
       ),
     );
   }

@@ -7,7 +7,7 @@
     </queries>
 
     <application
-        android:label="Vid No Ads"
+        android:label="Compress No Ads"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

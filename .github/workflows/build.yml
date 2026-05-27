@@ -38,27 +38,30 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Generate launcher icons
+        run: dart run flutter_launcher_icons
+
       - name: Build release APK
         run: |
           set -o pipefail
           flutter build apk --release 2>&1 | tee build.log
 
       - name: Prepare APK artifact
-        run: cp build/app/outputs/flutter-apk/app-release.apk VidNoAds.apk
+        run: cp build/app/outputs/flutter-apk/app-release.apk CompressNoAds.apk
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: day2-build-${{ github.run_number }}
-          name: Vid No Ads — Day 2 (build ${{ github.run_number }})
+          name: Compress No Ads — Day 2 (build ${{ github.run_number }})
           body: |
-            **Vid No Ads** — free, no-ads, offline video compressor.
+            **Compress No Ads** — free, no-ads, offline compressor for video, images and PDF.
 
             365 Days App Challenge · Day 2
             Created by: Ir. Riovan Styx Roring
 
-            Download `VidNoAds.apk` below and install on Android (allow installs from this source if prompted).
-          files: VidNoAds.apk
+            Download `CompressNoAds.apk` below and install on Android (allow installs from this source if prompted).
+          files: CompressNoAds.apk
 
       - name: Upload build log on failure
         if: failure()
