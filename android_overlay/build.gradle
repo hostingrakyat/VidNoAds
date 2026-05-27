@@ -9,11 +9,12 @@ rootProject.buildDir = "../build"
 subprojects {
     project.buildDir = "${rootProject.buildDir}/${project.name}"
 }
-subprojects {
-    project.evaluationDependsOn(":app")
 
-    // AGP 8 requires every module to declare a namespace. Some older Flutter
-    // plugins (e.g. video_compress) omit it, so supply a fallback here.
+// Register the namespace fallback BEFORE evaluationDependsOn forces :app to
+// evaluate, otherwise afterEvaluate would target an already-evaluated project.
+// AGP 8 requires every module to declare a namespace; some older Flutter
+// plugins (e.g. video_compress) omit it, so supply one here.
+subprojects {
     afterEvaluate { proj ->
         if (proj.hasProperty("android")) {
             proj.android {
@@ -23,6 +24,10 @@ subprojects {
             }
         }
     }
+}
+
+subprojects {
+    project.evaluationDependsOn(":app")
 }
 
 tasks.register("clean", Delete) {
